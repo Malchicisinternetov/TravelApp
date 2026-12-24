@@ -1,0 +1,33 @@
+# Use together with compose.yaml. Compose v2 with !reset support is required.
+# No source code or production secrets are included in these images.
+services:
+  userservice:
+    build: !reset null
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/userservice:${IMAGE_TAG:?Set IMAGE_TAG}
+    environment:
+      WEB_SESSION_SECURE: ${WEB_SESSION_SECURE:-true}
+  tripservice:
+    build: !reset null
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/tripservice:${IMAGE_TAG:?Set IMAGE_TAG}
+  expensesservice:
+    build: !reset null
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/expensesservice:${IMAGE_TAG:?Set IMAGE_TAG}
+  weatherservice:
+    build: !reset null
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/weatherservice:${IMAGE_TAG:?Set IMAGE_TAG}
+  currencyservice:
+    build: !reset null
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/currencyservice:${IMAGE_TAG:?Set IMAGE_TAG}
+  botservice:
+    build: !reset null
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/botservice:${IMAGE_TAG:?Set IMAGE_TAG}
+  notificationservice:
+    build: !reset null
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/notificationservice:${IMAGE_TAG:?Set IMAGE_TAG}
+  frontend:
+    build: !reset null
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/frontend:${IMAGE_TAG:?Set IMAGE_TAG}
+  redis:
+    ports: !reset []
+  kafka:
+    ports: !reset []

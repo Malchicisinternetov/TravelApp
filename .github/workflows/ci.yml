@@ -10,7 +10,12 @@ permissions:
 
 concurrency:
   group: tests-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Never interrupt a production update when another commit is pushed.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+env:
+  # Keep the version stable when only failed jobs are re-run.
+  RELEASE_TAG: ${{ github.sha }}-${{ github.run_id }}
 
 jobs:
   unit-tests:
@@ -42,6 +47,18 @@ jobs:
       - name: Frontend unit tests
         working-directory: frontend
         run: npm test
+
+      - name: Deployment script regression tests
+        run: python3 -m unittest discover -s tests/deployment -v
+
+      - name: Validate production Compose with dummy values
+        env:
+          IMAGE_PREFIX: ghcr.io/example/travelapp
+          IMAGE_TAG: ${{ env.RELEASE_TAG }}
+        run: |
+          bash -n scripts/deploy.sh
+          docker compose --env-file "$CI_ENV_FILE" -f compose.yaml -f compose.production.yaml config --format json > "$RUNNER_TEMP/production-compose.json"
+          python3 tests/deployment/check_compose.py "$RUNNER_TEMP/production-compose.json"
 
       - name: Save Java test reports
         if: always()
@@ -87,6 +104,115 @@ jobs:
         run: |
           if [ -n "${CI_ENV_FILE:-}" ]; then
             rm -f -- "$CI_ENV_FILE"
+          fi
+
+  publish-images:
+    needs: [unit-tests, service-integration, multiservice-integration]
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.CD_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        service: [userservice, tripservice, expensesservice, weatherservice, currencyservice, botservice, notificationservice, frontend]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Image coordinates
+        id: image
+        shell: bash
+        run: echo "prefix=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.service == 'frontend' && './frontend' || '.' }}
+          file: ${{ matrix.service }}/Dockerfile
+          platforms: ${{ vars.DEPLOY_PLATFORM || 'linux/amd64' }}
+          push: true
+          tags: ${{ steps.image.outputs.prefix }}/${{ matrix.service }}:${{ env.RELEASE_TAG }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          build-args: |
+            VITE_TELEGRAM_BOT_USERNAME=${{ vars.VITE_TELEGRAM_BOT_USERNAME }}
+          cache-from: type=gha,scope=production-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=production-${{ matrix.service }}
+
+  deploy:
+    needs: publish-images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    concurrency:
+      group: travelapp-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Skip a release superseded by a newer commit
+        id: latest
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          latest=$(git ls-remote origin "refs/heads/$DEFAULT_BRANCH" | cut -f1)
+          if [ "$latest" = "$GITHUB_SHA" ]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::A newer commit exists; skipping this release.'
+          fi
+      - name: Prepare SSH authentication
+        if: steps.latest.outputs.deploy == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+        run: |
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || { echo 'Set DEPLOY_HOST to the server IPv4 or hostname'; exit 1; }
+          [[ "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$DEPLOY_PORT >= 1 && 10#$DEPLOY_PORT <= 65535 )) || { echo 'Invalid SSH port'; exit 1; }
+          test -n "$DEPLOY_SSH_KEY" && test -n "$DEPLOY_KNOWN_HOSTS"
+          umask 077
+          ssh_dir=$(mktemp -d "$RUNNER_TEMP/travelapp-ssh.XXXXXX")
+          echo "DEPLOY_SSH_DIR=$ssh_dir" >> "$GITHUB_ENV"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          cat > "$ssh_dir/config" <<EOF
+          Host travelapp
+            HostName $DEPLOY_HOST
+            User deploy
+            Port $DEPLOY_PORT
+            IdentityFile $ssh_dir/key
+            IdentitiesOnly yes
+            BatchMode yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile $ssh_dir/known_hosts
+            ConnectTimeout 15
+            ServerAliveInterval 15
+            ServerAliveCountMax 3
+          EOF
+      - name: Upload release and update services
+        if: steps.latest.outputs.deploy == 'true'
+        run: |
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          release_dir="/opt/travelapp/app/releases/$RELEASE_TAG"
+          ssh -F "$DEPLOY_SSH_DIR/config" travelapp "mkdir -p '$release_dir'"
+          scp -F "$DEPLOY_SSH_DIR/config" compose.yaml compose.production.yaml scripts/deploy.sh "travelapp:$release_dir/"
+          ssh -F "$DEPLOY_SSH_DIR/config" travelapp "bash '$release_dir/deploy.sh' /opt/travelapp/app '$prefix' '$RELEASE_TAG'"
+      - name: Remove temporary SSH credentials
+        if: always()
+        run: |
+          if [ -n "${DEPLOY_SSH_DIR:-}" ]; then
+            rm -f -- "$DEPLOY_SSH_DIR/key" "$DEPLOY_SSH_DIR/known_hosts" "$DEPLOY_SSH_DIR/config"
+            rmdir -- "$DEPLOY_SSH_DIR"
           fi
 
   multiservice-integration:
