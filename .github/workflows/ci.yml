@@ -106,8 +106,87 @@ jobs:
             rm -f -- "$CI_ENV_FILE"
           fi
 
-  publish-images:
+  package-java:
     needs: [unit-tests, service-integration, multiservice-integration]
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.CD_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: '**/pom.xml'
+      - name: Package all Java services once using the restored Maven cache
+        run: sh ./mvnw --batch-mode --no-transfer-progress -Dmaven.test.skip=true package
+      - name: Save userservice package
+        uses: actions/upload-artifact@v7
+        with:
+          name: java-userservice-${{ env.RELEASE_TAG }}
+          path: userservice/target/*.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+      - name: Save tripservice package
+        uses: actions/upload-artifact@v7
+        with:
+          name: java-tripservice-${{ env.RELEASE_TAG }}
+          path: tripservice/target/*.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+      - name: Save expensesservice package
+        uses: actions/upload-artifact@v7
+        with:
+          name: java-expensesservice-${{ env.RELEASE_TAG }}
+          path: expensesservice/target/*.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+      - name: Save weatherservice package
+        uses: actions/upload-artifact@v7
+        with:
+          name: java-weatherservice-${{ env.RELEASE_TAG }}
+          path: weatherservice/target/*.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+      - name: Save currencyservice package
+        uses: actions/upload-artifact@v7
+        with:
+          name: java-currencyservice-${{ env.RELEASE_TAG }}
+          path: currencyservice/target/*.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+      - name: Save botservice package
+        uses: actions/upload-artifact@v7
+        with:
+          name: java-botservice-${{ env.RELEASE_TAG }}
+          path: botservice/target/*.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+      - name: Save notificationservice package
+        uses: actions/upload-artifact@v7
+        with:
+          name: java-notificationservice-${{ env.RELEASE_TAG }}
+          path: notificationservice/target/*.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+  publish-images:
+    needs: package-java
     if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.CD_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -125,6 +204,12 @@ jobs:
         id: image
         shell: bash
         run: echo "prefix=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - name: Download the packaged Java service
+        if: matrix.service != 'frontend'
+        uses: actions/download-artifact@v8
+        with:
+          name: java-${{ matrix.service }}-${{ env.RELEASE_TAG }}
+          path: ${{ runner.temp }}/java-package
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
@@ -135,8 +220,9 @@ jobs:
       - name: Build and publish
         uses: docker/build-push-action@v7
         with:
-          context: ${{ matrix.service == 'frontend' && './frontend' || '.' }}
-          file: ${{ matrix.service }}/Dockerfile
+          context: ${{ matrix.service == 'frontend' && './frontend' || format('{0}/java-package', runner.temp) }}
+          file: ${{ github.workspace }}/${{ matrix.service }}/Dockerfile
+          target: ${{ matrix.service != 'frontend' && 'ci' || '' }}
           platforms: ${{ vars.DEPLOY_PLATFORM || 'linux/amd64' }}
           push: true
           tags: ${{ steps.image.outputs.prefix }}/${{ matrix.service }}:${{ env.RELEASE_TAG }}

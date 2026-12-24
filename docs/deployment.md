@@ -2,6 +2,11 @@
 
 После успешных unit-, внутрисервисных и мультисервисных тестов push в основную
 ветку собирает восемь образов, публикует их в GHCR и обновляет сервер по SSH.
+Задача `package-java` один раз собирает все Java JAR с Maven-кэшем CI и сохраняет
+отдельный artifact для каждого сервиса. `publish-images` скачивает только JAR
+своего сервиса и использует target `ci` его Dockerfile: Maven внутри этих
+Docker-сборок не запускается. Обычная сборка через Compose по-прежнему собирает
+сервис из исходников, используя последний target Dockerfile.
 Pull request и ручной запуск тестового workflow ничего не деплоят.
 До установки repository variable `CD_ENABLED=true` публикация и деплой выключены.
 
@@ -130,9 +135,12 @@ SERVER_IP ssh-ed25519 AAAAC3...полный_публичный_ключ_серв
 ## 5. Первый запуск
 
 Отправьте изменения в основную ветку. В **Actions → Tests** должны последовательно
-завершиться проверки, восемь сборок `publish-images`, затем `deploy`.
+завершиться проверки, `package-java`, восемь сборок `publish-images`, затем `deploy`.
 Если включили `CD_ENABLED` после завершения workflow, сделайте новый push.
 Повторный запуск push-workflow также подходит; `Run workflow` запускает только тесты.
+Если повторяете только упавшую задачу публикации, её JAR-artifact должен ещё
+храниться в Actions (срок — 7 дней). После истечения срока запустите весь workflow
+заново, чтобы повторилась `package-java`.
 
 Образы имеют адрес `ghcr.io/<owner>/<repo>/<service>:<commit>-<run>`.
 Новый workflow получает новую версию; повторный запуск упавших задач сохраняет
@@ -194,6 +202,15 @@ bash "/opt/travelapp/app/releases/$IMAGE_TAG/deploy.sh" \
 старые релизы и образы; не запускайте на сервере `docker compose down -v`.
 Compose project всегда называется `travelapp`, чтобы сохранялись существующие
 PostgreSQL, Redis, Kafka и состояние бота.
+
+Ошибка Maven `HTTP 429` означает ограничение скачиваний со стороны Maven Central.
+При публикации образы больше не скачивают одни и те же Maven-зависимости
+на семи отдельных runner. Если ограничение затронет саму задачу `package-java`
+или тесты, дождитесь снятия ограничения и повторите запуск, сохранив Maven-кэш.
+Кэш слоёв Docker и `RUN --mount=type=cache` не заменяют Maven-кэш между runner:
+BuildKit не экспортирует содержимое cache mounts в GHA по умолчанию.
+Справка: [Sonatype о 429](https://central.sonatype.org/faq/429-error/),
+[Docker о cache mounts в Actions](https://docs.docker.com/build/ci/github-actions/cache/#cache-mounts).
 
 ## Проверки конфигурации локально
 
