@@ -38,12 +38,19 @@ smoke /health
 # Invalid input should reach the real auth controller and return HTTP 400.
 status=$(docker exec "$frontend_id" wget -S -O /dev/null \
   --header='Content-Type: application/json' --post-data='{}' \
-  http://127.0.0.1/api/users/auth/login 2>&1 || true)
+  http://userservice:8082/auth/login 2>&1 || true)
 [[ $status == *'HTTP/1.1 400'* || $status == *'HTTP/1.0 400'* ]] || fail 'Authentication API smoke check failed'
+
+# Verify the public entry point in both open and invitation-only modes.
+expected=200
+if docker exec "$frontend_id" sh -c 'test "${SITE_ACCESS_ENABLED:-false}" = true'; then expected=403; fi
+status=$(docker exec "$frontend_id" wget -S -O /dev/null http://127.0.0.1/ 2>&1 || true)
+[[ $status == *"HTTP/1.1 $expected"* || $status == *"HTTP/1.0 $expected"* ]] || fail 'Website access gate smoke check failed'
 
 if [[ -f $app_root/current-release ]]; then
   cp -- "$app_root/current-release" "$app_root/previous-release"
 fi
 printf '%s %s\n' "$IMAGE_PREFIX" "$IMAGE_TAG" > "$app_root/current-release.tmp"
 mv -- "$app_root/current-release.tmp" "$app_root/current-release"
+if [[ -f $release_dir/site-access.sh ]]; then cp -- "$release_dir/site-access.sh" "$app_root/site-access.sh"; fi
 printf 'Deployed release %s\n' "$IMAGE_TAG"

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Приглашение · TravelApp</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#f4efe7;color:#332c26;font:16px/1.6 system-ui,sans-serif}.card{width:100%;max-width:480px;padding:40px;border:1px solid #e3d8c9;border-radius:24px;background:#fffcf6;box-shadow:0 20px 60px #543a2012}.brand{color:#227c70;font-weight:700;letter-spacing:.08em}h1{font-size:28px;line-height:1.25}p{color:#74675a}button{padding:12px 20px;background:#227c70;color:white;border:0;border-radius:12px;font:inherit;cursor:pointer}button:disabled{opacity:.6;cursor:wait}.error{color:#a03933}
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">TRAVELAPP</div>
+    <h1>Вас пригласили</h1>
+    <p id="status" role="status">Примите приглашение, чтобы открыть сайт в этом браузере.</p>
+    <button id="accept" type="button">Принять приглашение</button>
+  </main>
+  <script>
+    // Keep the secret in the fragment: it is not sent in GET URLs or access logs.
+    const code = location.hash.slice(1);
+    history.replaceState(null, '', '/invite');
+    const button = document.getElementById('accept');
+    const status = document.getElementById('status');
+    function error(message) { status.textContent = message; status.className = 'error'; }
+    if (!/^[a-f0-9]{64}$/.test(code)) {
+      button.hidden = true;
+      error('Откройте полную ссылку-приглашение, полученную от владельца сайта.');
+    }
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      status.className = '';
+      status.textContent = 'Проверяем приглашение…';
+      try {
+        const response = await fetch('/api/users/site-access/accept', {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code })
+        });
+        if (response.ok) { location.replace('/'); return; }
+        error(response.status === 503
+          ? 'Проверка доступа временно недоступна. Попробуйте ещё раз.'
+          : 'Приглашение истекло, уже использовано или отозвано. Попросите новую ссылку.');
+      } catch { error('Не удалось связаться с сервером. Попробуйте ещё раз.'); }
+      button.disabled = false;
+    });
+  </script>
+</body>
+</html>

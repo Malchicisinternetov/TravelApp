@@ -94,6 +94,7 @@ services:
       POSTGRES_USERNAME: integration
       POSTGRES_PASSWORD: integration_dummy_password
       WEB_SESSION_SECURE: 'false'
+      SITE_ACCESS_ENABLED: 'true'
     depends_on:
       <<: *dependencies
     healthcheck:
@@ -177,6 +178,16 @@ services:
       userservice: {condition: service_healthy}
       tripservice: {condition: service_healthy}
       expensesservice: {condition: service_healthy}
+  frontend:
+    build: {context: ./frontend}
+    environment:
+      SITE_ACCESS_ENABLED: 'true'
+    depends_on:
+      userservice: {condition: service_healthy}
+      tripservice: {condition: service_healthy}
+      expensesservice: {condition: service_healthy}
+      weatherservice: {condition: service_healthy}
+      currencyservice: {condition: service_healthy}
   tests:
     build: {context: ., dockerfile: tests/Dockerfile}
     environment:
@@ -192,3 +203,4 @@ services:
       currencyservice: {condition: service_healthy}
       botservice: {condition: service_started}
       notificationservice: {condition: service_started}
+      frontend: {condition: service_healthy}

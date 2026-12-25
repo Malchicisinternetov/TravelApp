@@ -25,6 +25,7 @@ def check(model):
     ports = services["frontend"]["ports"]
     assert len(ports) == 1 and ports[0]["host_ip"] == "127.0.0.1"
     assert ports[0]["target"] == 80
+    assert services["frontend"]["environment"]["SITE_ACCESS_ENABLED"] == services["userservice"]["environment"]["SITE_ACCESS_ENABLED"]
     assert len(model["volumes"]) == 7, "Persistent storage definitions changed"
 
 

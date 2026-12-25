@@ -57,6 +57,8 @@ jobs:
           IMAGE_TAG: ${{ env.RELEASE_TAG }}
         run: |
           bash -n scripts/deploy.sh
+          bash -n scripts/site-access.sh
+          sh -n frontend/docker-entrypoint/25-site-access.sh
           docker compose --env-file "$CI_ENV_FILE" -f compose.yaml -f compose.production.yaml config --format json > "$RUNNER_TEMP/production-compose.json"
           python3 tests/deployment/check_compose.py "$RUNNER_TEMP/production-compose.json"
 
@@ -291,7 +293,7 @@ jobs:
           prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
           release_dir="/opt/travelapp/app/releases/$RELEASE_TAG"
           ssh -F "$DEPLOY_SSH_DIR/config" travelapp "mkdir -p '$release_dir'"
-          scp -F "$DEPLOY_SSH_DIR/config" compose.yaml compose.production.yaml scripts/deploy.sh "travelapp:$release_dir/"
+          scp -F "$DEPLOY_SSH_DIR/config" compose.yaml compose.production.yaml scripts/deploy.sh scripts/site-access.sh "travelapp:$release_dir/"
           ssh -F "$DEPLOY_SSH_DIR/config" travelapp "bash '$release_dir/deploy.sh' /opt/travelapp/app '$prefix' '$RELEASE_TAG'"
       - name: Remove temporary SSH credentials
         if: always()

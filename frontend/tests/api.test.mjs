@@ -69,6 +69,16 @@ test('personal expense history and summary use their dedicated backend endpoints
   assert.deepEqual(calls.map(c => c.url), ['/api/expenses/trips/12/expenses/me', '/api/expenses/trips/12/expenses/summary/me'])
 })
 
+test('revoked site access shows an invitation message without clearing the account session', async () => {
+  let expired = 0
+  globalThis.fetch = async () => new Response('<html>Private</html>', {
+    status: 403, headers: { 'X-TravelApp-Site-Access': 'required' },
+  })
+  await assert.rejects(createApi(session, () => expired++).trips(), error =>
+    error.status === 403 && error.message.includes('ссылку-приглашение'))
+  assert.equal(expired, 0)
+})
+
 test('expense requests preserve decimal strings and only the chosen split contract', async () => {
   const calls = intercept()
   const expense = { amount: '12345678901234.12', currency: 'RUB', description: 'Билеты', paidBy: 7, shares: [{ userId: 7, amount: '12345678901234.12' }] }

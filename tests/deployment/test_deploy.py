@@ -17,13 +17,22 @@ with open(os.environ["DOCKER_CALLS"], "a") as log:
     log.write(json.dumps(args) + "\\n")
 failure = os.environ.get("FAIL_AT")
 if args[0] == "compose":
+    if "redis-cli" in args:
+        print("OK" if "SET" in args else "2")
+        sys.exit(0)
     if (failure == "pull" and "pull" in args) or (failure == "up" and "up" in args):
         sys.exit(1)
     if "ps" in args:
         print("frontend-container")
-elif args[0] == "exec" and "--post-data={}" in args:
-    print("  HTTP/1.1 " + ("502 Bad Gateway" if failure == "smoke" else "400 Bad Request"), file=sys.stderr)
-    sys.exit(8)
+elif args[0] == "exec":
+    if "--post-data={}" in args:
+        print("  HTTP/1.1 " + ("502 Bad Gateway" if failure == "smoke" else "400 Bad Request"), file=sys.stderr)
+        sys.exit(8)
+    if "sh" in args:
+        sys.exit(0 if os.environ.get("MOCK_SITE_ENABLED") == "true" else 1)
+    if "-S" in args:
+        status = "403 Forbidden" if os.environ.get("MOCK_SITE_ENABLED") == "true" else "200 OK"
+        print("  HTTP/1.1 " + status, file=sys.stderr)
 '''
 
 
@@ -79,6 +88,13 @@ class DeploymentTest(unittest.TestCase):
         (self.app / "current-release").write_text(previous)
         self.assertEqual(0, self.run_deploy().returncode)
         self.assertEqual(previous, (self.app / "previous-release").read_text())
+
+    def test_private_site_is_a_successful_deployment(self):
+        self.env["MOCK_SITE_ENABLED"] = "true"
+        (self.release / "site-access.sh").write_text("# invitation helper\n")
+        result = self.run_deploy()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("# invitation helper\n", (self.app / "site-access.sh").read_text())
 
     def test_pull_failure_does_not_change_containers(self):
         result = self.run_deploy("pull")

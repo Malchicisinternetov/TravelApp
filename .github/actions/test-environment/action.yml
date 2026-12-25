@@ -33,6 +33,8 @@ runs:
         TELEGRAM_BOT_NAME=ci_dummy_bot
         TELEGRAM_BOT_TOKEN=ci_dummy_token
         WEB_SESSION_SECURE=false
+        SITE_ACCESS_ENABLED=false
+        SITE_ACCESS_TTL_SECONDS=604800
         EOF
         chmod 600 "$test_env"
         echo "CI_ENV_FILE=$test_env" >> "$GITHUB_ENV"

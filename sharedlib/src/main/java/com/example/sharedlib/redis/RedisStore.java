@@ -8,6 +8,7 @@ import redis.clients.jedis.params.SetParams;
 import tools.jackson.databind.json.JsonMapper;
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
 import java.util.function.Supplier;
 
 /** One Redis, explicit namespaces; JSON only, never Java object deserialization. */
@@ -30,8 +31,11 @@ public class RedisStore implements AutoCloseable {
     public boolean claim(String key, String value, Duration ttl) {
         return "OK".equals(required().set("travelapp:v1:" + key, value, SetParams.setParams().nx().px(ttl.toMillis())));
     }
+    public Object eval(String script, List<String> keys, List<String> args) {
+        return required().eval(script, keys.stream().map(key -> "travelapp:v1:" + key).toList(), args);
+    }
     private JedisPooled required() {
-        if (!enabled) throw new IllegalStateException("Redis is required for message deduplication");
+        if (!enabled) throw new IllegalStateException("Redis is required for this operation");
         return redis;
     }
     public <T> T cached(String key, Duration ttl, Class<T> type, Supplier<T> load) {

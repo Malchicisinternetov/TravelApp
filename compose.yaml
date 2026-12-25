@@ -119,6 +119,8 @@ services:
       JWT_TTL_SECONDS: ${JWT_TTL_SECONDS:-3600}
       WEB_SESSION_TTL_SECONDS: ${WEB_SESSION_TTL_SECONDS:-604800}
       WEB_SESSION_SECURE: ${WEB_SESSION_SECURE:-false}
+      SITE_ACCESS_ENABLED: ${SITE_ACCESS_ENABLED:-false}
+      SITE_ACCESS_TTL_SECONDS: ${SITE_ACCESS_TTL_SECONDS:-604800}
       SPRING_JPA_SHOW_SQL: 'false'
       SPRING_JPA_OPEN_IN_VIEW: 'false'
     expose: ['8082']
@@ -241,6 +243,8 @@ services:
       args:
         VITE_TELEGRAM_BOT_USERNAME: ${VITE_TELEGRAM_BOT_USERNAME:-}
     restart: unless-stopped
+    environment:
+      SITE_ACCESS_ENABLED: ${SITE_ACCESS_ENABLED:-false}
     ports: ["127.0.0.1:${FRONTEND_PORT:-8080}:80"]
     depends_on:
       userservice: {condition: service_healthy}

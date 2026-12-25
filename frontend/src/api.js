@@ -94,6 +94,9 @@ export function createApi(initialSession, onExpired = () => {}, onSessionUpdated
     let data
     try { data = text ? JSON.parse(text) : null } catch { data = null }
     if (!response.ok) {
+      if (response.headers?.get?.('X-TravelApp-Site-Access') === 'required') {
+        throw new ApiError('Доступ к сайту истёк или отозван. Попросите новую ссылку-приглашение.', 403)
+      }
       if (response.status === 401 && !publicRequest && !retried) {
         await renewSession(true)
         return request(service, path, { method, body, signal, retried: true })
