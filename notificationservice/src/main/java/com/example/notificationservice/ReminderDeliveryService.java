@@ -37,7 +37,8 @@ public class ReminderDeliveryService {
             delivery.setTripId(departure.tripId());
             delivery.setUserId(recipient.userId());
             delivery.setDepartureAt(departure.departureAt());
-            // Unique key plus row lock serializes concurrent sends of the same reminder.
+            // Persistable forces INSERT: a concurrent creator must lose the unique-key race,
+            // rather than merge null sentAt/retryAt over the other worker's state.
             delivery = deliveries.saveAndFlush(delivery);
         }
         if (delivery.getSentAt() != null || delivery.getRetryAt() != null && delivery.getRetryAt().isAfter(now)) {

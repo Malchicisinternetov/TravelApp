@@ -2,12 +2,18 @@ package com.example.notificationservice;
 
 import com.example.sharedlib.notifications.NotificationContracts.*;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import java.time.*;
 import java.util.List;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -21,7 +27,7 @@ import static org.mockito.Mockito.*;
 class NotificationServiceApplicationTests {
     private static final Instant NOW = Instant.parse("2026-11-01T07:00:00Z");
     @Autowired ReminderDeliveryService service;
-    @Autowired ReminderDeliveryRepository repository;
+    @MockitoSpyBean ReminderDeliveryRepository repository;
     @MockitoBean TelegramSender telegram;
     @MockitoBean Clock clock;
 
@@ -98,7 +104,60 @@ class NotificationServiceApplicationTests {
         assertThat(repository.count()).isEqualTo(2);
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void workerWithStaleMissingRowCannotOverwriteDeliveryState(boolean sendSucceeds) throws Exception {
+        var worker = Executors.newSingleThreadExecutor();
+        var missingRowRead = new CountDownLatch(1);
+        var resumeWorker = new CountDownLatch(1);
+        var pauseFirstRead = new AtomicBoolean(true);
+        // Spring Data query methods are delegated to the repository proxy by this spy.
+        var repositoryDelegate = mockingDetails(repository).getMockCreationSettings().getDefaultAnswer();
+        doAnswer(invocation -> {
+            var result = repositoryDelegate.answer(invocation);
+            if (pauseFirstRead.compareAndSet(true, false)) {
+                assertThat(result).isEqualTo(java.util.Optional.empty());
+                missingRowRead.countDown();
+                assertThat(resumeWorker.await(10, TimeUnit.SECONDS)).isTrue();
+            }
+            return result;
+        }).when(repository).findForUpdate(anyString());
+
+        Departure departure = departure(NOW.plusSeconds(10800));
+        Recipient recipient = new Recipient(1L, 111L);
+        if (!sendSucceeds) {
+            doThrow(new NotificationSendException(Duration.ofSeconds(120)))
+                    .when(telegram).send(eq(111L), anyString());
+        }
+        try {
+            var delayed = worker.submit(() -> {
+                try {
+                    return service.deliver(departure, recipient);
+                } catch (org.springframework.dao.DataIntegrityViolationException ignored) {
+                    // The other worker inserted this reminder after our empty lookup.
+                    return false;
+                }
+            });
+            assertThat(missingRowRead.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(service.deliver(departure, recipient)).isEqualTo(sendSucceeds);
+            resumeWorker.countDown();
+            assertThat(delayed.get(10, TimeUnit.SECONDS)).isFalse();
+            verify(telegram, times(1)).send(eq(111L), anyString());
+            assertThat(repository.findAll()).singleElement()
+                    .satisfies(row -> {
+                        assertThat(row.getSentAt()).isEqualTo(sendSucceeds ? NOW : null);
+                        assertThat(row.getRetryAt()).isEqualTo(sendSucceeds ? null : NOW.plusSeconds(120));
+                    });
+            assertThat(service.deliver(departure, recipient)).isFalse();
+            verify(telegram, times(1)).send(eq(111L), anyString());
+        } finally {
+            resumeWorker.countDown();
+            worker.shutdownNow();
+            assertThat(worker.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @RepeatedTest(10)
     void simultaneousWorkersCannotSendTheSameReminderTwice() throws Exception {
         var workers = java.util.concurrent.Executors.newFixedThreadPool(2);
         var start = new java.util.concurrent.CountDownLatch(1);
@@ -122,6 +181,7 @@ class NotificationServiceApplicationTests {
             assertThat(repository.count()).isEqualTo(1);
         } finally {
             workers.shutdownNow();
+            assertThat(workers.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         }
     }
 }
