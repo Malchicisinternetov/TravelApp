@@ -408,4 +408,31 @@ class TripApiTest {
                 .header("Authorization", bearer(actorId)).contentType(MediaType.APPLICATION_JSON)
                 .content(role == null ? "{}" : "{\"role\":\"" + role + "\"}"));
     }
+
+    @Test
+    void onlyInviteeCanAcceptOnceAndStaleTripEditsConflict() throws Exception {
+        var path = "/trips/" + createTrip();
+        org.mockito.Mockito.when(users.requireExists(org.mockito.ArgumentMatchers.eq(701L),
+                org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        var body = participant(701, "MEMBER");
+        mvc.perform(post(path + "/participants").header("Authorization", bearer(1))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.participants.length()").value(1));
+        mvc.perform(get(path).header("Authorization", bearer(701))).andExpect(status().isForbidden());
+        String inbox = mvc.perform(get("/trips/inbox").header("Authorization", bearer(701)))
+                .andExpect(jsonPath("$.invitations[0].pending").value(true)).andReturn().getResponse().getContentAsString();
+        String invite = path + "/invitations/" + mapper.readTree(inbox).get("invitations").get(0).get("id").asLong();
+        mvc.perform(post(invite + "/accept").header("Authorization", bearer(702))).andExpect(status().isNotFound());
+        mvc.perform(post(invite + "/accept").header("Authorization", bearer(701))).andExpect(status().isNoContent());
+        mvc.perform(post(invite + "/accept").header("Authorization", bearer(701))).andExpect(status().isNotFound());
+        String edit = "{\"name\":\"Rome\",\"destinationPoint\":\"Rome\",\"revision\":0}";
+        mvc.perform(put(path).header("Authorization", bearer(701)).contentType(MediaType.APPLICATION_JSON).content(edit))
+                .andExpect(status().isOk());
+        mvc.perform(put(path).header("Authorization", bearer(1)).contentType(MediaType.APPLICATION_JSON).content(edit))
+                .andExpect(status().isConflict());
+        mvc.perform(get(path).header("Authorization", bearer(1))).andExpect(jsonPath("$.name").value("Rome"));
+        changeRole(Long.parseLong(path.substring(7)), 1, 701, "READ_ONLY").andExpect(status().isOk());
+        mvc.perform(get("/trips/inbox").header("Authorization", bearer(701)))
+                .andExpect(jsonPath("$.notices[0].kind").value("ROLE"));
+    }
 }

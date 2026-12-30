@@ -360,4 +360,33 @@ class AuthApiTest {
     private String bearer(AuthResponse auth) {
         return "Bearer " + auth.accessToken();
     }
+
+    @Test
+    void searchAndDirectoryRespectTheRecipientsWhitelist() throws Exception {
+        var alice = register("Alice");
+        var bob = register("Bobby");
+        var others = register("Other");
+        String path = "/users/" + alice.userId() + "/settings/social";
+        String prefs = json(Map.of("trustedAccess", "INVITE", "otherAccess", "BLOCK",
+                "whitelist", java.util.List.of(bob.userId()), "muted", java.util.List.of("EVENT"), "reminderMinutes", 90));
+        mvc.perform(put(path).header("Authorization", bearer(bob)).contentType(MediaType.APPLICATION_JSON).content(prefs))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(path).header("Authorization", bearer(alice)).contentType(MediaType.APPLICATION_JSON).content(prefs))
+                .andExpect(status().isOk());
+        mvc.perform(get(path).header("Authorization", bearer(alice)))
+                .andExpect(jsonPath("$.muted[0]").value("EVENT")).andExpect(jsonPath("$.reminderMinutes").value(90));
+        for (String query : java.util.List.of("LiC", String.valueOf(alice.userId()))) {
+            String body = json(Map.of("query", query));
+            mvc.perform(post("/users/search").header("Authorization", bearer(bob))
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$[0].access").value("INVITE"))
+                    .andExpect(jsonPath("$[0].name").value("Alice"));
+            mvc.perform(post("/users/search").header("Authorization", bearer(others))
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        }
+        mvc.perform(post("/users/directory").header("Authorization", bearer(others))
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("userIds", java.util.List.of(alice.userId())))))
+                .andExpect(jsonPath("$.length()").value(0));
+    }
 }

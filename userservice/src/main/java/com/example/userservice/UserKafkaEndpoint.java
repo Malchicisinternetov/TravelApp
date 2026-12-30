@@ -46,14 +46,21 @@ public class UserKafkaEndpoint implements RpcEndpoint {
                 return notifications.recipients(r.serviceSecret(), auth.body(r, NotificationRecipientsController.Request.class));
         }
         var principal = auth.principal(r);
+        if ("POST".equals(r.method()) && "/users/search".equals(r.path()))
+            return directory.search(principal, auth.body(r, UserDirectoryController.Search.class));
         if ("POST".equals(r.method()) && "/users/directory".equals(r.path()))
-            return directory.lookup(auth.body(r, UserDirectoryController.Request.class));
+            return directory.lookup(principal, auth.body(r, UserDirectoryController.Request.class));
         if ("POST".equals(r.method()) && "/auth/telegram/code".equals(r.path())) return telegram.code(principal).getBody();
         if ("DELETE".equals(r.method()) && "/auth/telegram".equals(r.path())) { telegram.unlink(principal); return null; }
         String[] path = r.path().split("/");
         if (path.length < 3 || !"users".equals(path[1])) throw new RpcException(404, "Unknown operation");
         Long id = RpcSupport.id(path[2]);
         if (!principal.getName().equals(id.toString())) throw new RpcException(403, "Access denied");
+        if (path.length == 5 && "settings".equals(path[3]) && "social".equals(path[4])) return switch (r.method()) {
+            case "GET" -> directory.preferences(id);
+            case "PUT" -> directory.update(id, auth.body(r, UserDirectoryController.Preferences.class));
+            default -> throw new RpcException(404, "Unknown operation");
+        };
         if (path.length == 3) return switch (r.method()) {
             case "GET" -> profile(users.getUserById(id).getBody());
             case "PUT" -> profile(users.updateUser(id, profileBody(r)).getBody());

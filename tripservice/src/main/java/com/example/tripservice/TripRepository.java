@@ -17,6 +17,9 @@ public interface TripRepository extends JpaRepository<TripEntity, Long> {
     @Query("select distinct t from TripEntity t join t.participants p where p.userId = :userId order by t.id")
     List<TripEntity> findAllForUser(@Param("userId") Long userId);
 
+    @Query("select t.id from TripEntity t join t.participants p where p.userId = :userId")
+    List<Long> idsForUser(@Param("userId") Long userId);
+
     // Serialize aggregate writes, including concurrent removal/demotion of owners.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from TripEntity t where t.id = :id")

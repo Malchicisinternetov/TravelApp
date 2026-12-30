@@ -80,6 +80,28 @@ public class TripController {
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/ids")
+    public List<Long> ids(Principal principal) {
+        return service.ids(userId(principal));
+    }
+
+    @GetMapping("/inbox")
+    public TripService.Inbox inbox(Principal principal) {
+        return service.inbox(userId(principal));
+    }
+
+    @GetMapping("/{tripId}/invitations")
+    public List<TripNotice> pending(@PathVariable Long tripId, Principal principal) {
+        return service.pending(tripId, userId(principal));
+    }
+
+    @PostMapping("/{tripId}/invitations/{invitationId}/{decision}")
+    public ResponseEntity<Void> answer(@PathVariable Long tripId, @PathVariable Long invitationId,
+                                       @PathVariable String decision, Principal principal) {
+        service.answer(tripId, userId(principal), invitationId, decision);
+        return ResponseEntity.noContent().build();
+    }
+
     private Long userId(Principal principal) {
         return Long.valueOf(principal.getName());
     }

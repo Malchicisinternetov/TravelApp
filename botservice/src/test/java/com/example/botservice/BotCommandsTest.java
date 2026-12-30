@@ -129,7 +129,7 @@ class BotCommandsTest {
         JsonNode body = bodyFor("users", PUT, "/users/42");
         assertThat(body.path("name").asText()).isEqualTo("Alice");
         assertThat(body.path("currency").asText()).isEqualTo("RUB");
-        assertThat(body.path("amount").asInt()).isEqualTo(100);
+        assertThat(body.has("amount")).isFalse();
     }
 
     @Test

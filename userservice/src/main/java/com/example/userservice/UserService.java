@@ -66,7 +66,6 @@ public class UserService {
                 );
         userEntity.setTimezone(user.getTimezone());
         userEntity.setCurrency(user.getCurrency());
-        userEntity.setAmount(user.getAmount());
         userEntity.setName(user.getName());
         return userRepository.save(userEntity);
     }

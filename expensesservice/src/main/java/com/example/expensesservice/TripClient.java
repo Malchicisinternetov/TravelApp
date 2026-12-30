@@ -12,6 +12,16 @@ public class TripClient {
     public record Participant(Long userId, String role) {}
     private final KafkaRpcClient rpc;
     public TripClient(KafkaRpcClient rpc) { this.rpc = rpc; }
+    public List<Long> tripIds(String authorization) {
+        try {
+            var ids = rpc.call("trips", "GET", "/trips/ids", authorization, null, null);
+            if (ids == null || !ids.isArray()) throw new ExpenseException(SERVICE_UNAVAILABLE, "Trip service is unavailable");
+            return Arrays.asList(JsonMapper.builder().build().treeToValue(ids, Long[].class));
+        } catch (RpcException ex) {
+            throw new ExpenseException(SERVICE_UNAVAILABLE, "Trip service is unavailable");
+        }
+    }
+
     public List<Participant> participants(Long tripId, String authorization) {
         try {
             var response = rpc.call("trips", "GET", "/trips/" + tripId + "/participants", authorization, null, null);

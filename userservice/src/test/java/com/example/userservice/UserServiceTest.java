@@ -7,7 +7,6 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.Optional;
@@ -34,7 +33,7 @@ class UserServiceTest {
 
     @BeforeEach
     void setUp() {
-        user = new UserEntity(1L, ZoneId.of("UTC"), Currency.getInstance("USD"), BigDecimal.TEN, "John");
+        user = new UserEntity(1L, ZoneId.of("UTC"), Currency.getInstance("USD"), "John");
         settings = new UserSettingsEntity(1L, user, 123L, "WHITE", "en", "EMAIL");
     }
 
@@ -58,7 +57,7 @@ class UserServiceTest {
 
     @Test
     void createUser_ShouldSaveUserAndSettings() {
-        UserEntity newUser = new UserEntity(null, ZoneId.of("UTC"), Currency.getInstance("USD"), BigDecimal.TEN, "John");
+        UserEntity newUser = new UserEntity(null, ZoneId.of("UTC"), Currency.getInstance("USD"), "John");
         when(userRepository.save(any(UserEntity.class))).thenAnswer(invocation -> {
             UserEntity u = invocation.getArgument(0);
             u.setId(1L);
@@ -81,8 +80,8 @@ class UserServiceTest {
 
     @Test
     void updateUser_WhenUserExists_ShouldUpdateUser() {
-        UserEntity existingUser = new UserEntity(1L, ZoneId.of("UTC"), Currency.getInstance("USD"), BigDecimal.TEN, "John");
-        UserEntity updatedUser = new UserEntity(1L, ZoneId.of("Europe/Moscow"), Currency.getInstance("EUR"), BigDecimal.valueOf(20), "Jane");
+        UserEntity existingUser = new UserEntity(1L, ZoneId.of("UTC"), Currency.getInstance("USD"), "John");
+        UserEntity updatedUser = new UserEntity(1L, ZoneId.of("Europe/Moscow"), Currency.getInstance("EUR"), "Jane");
         when(userRepository.findById(1L)).thenReturn(Optional.of(existingUser));
         when(userRepository.save(any(UserEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -90,7 +89,6 @@ class UserServiceTest {
 
         assertThat(result.getTimezone()).isEqualTo(ZoneId.of("Europe/Moscow"));
         assertThat(result.getCurrency()).isEqualTo(Currency.getInstance("EUR"));
-        assertThat(result.getAmount()).isEqualTo(BigDecimal.valueOf(20));
         assertThat(result.getName()).isEqualTo("Jane");
         verify(userRepository).save(any(UserEntity.class));
     }

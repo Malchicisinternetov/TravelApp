@@ -26,15 +26,34 @@ public class ExpenseService {
     public ExpenseResponse create(Long tripId, Long actorId, String authorization, ExpenseRequest request) {
         List<TripClient.Participant> participants = trips.participants(tripId, authorization);
         requireWriter(requireParticipant(participants, actorId));
+        String kind = Objects.requireNonNullElse(request.kind(), "EXPENSE");
+        boolean event = kind.equals("EVENT");
+        boolean transfer = kind.equals("TRANSFER");
+        LocalDate date = request.spentOn() == null ? LocalDate.now(clock) : request.spentOn();
+        if (event) {
+            if (request.startsAt() == null || request.eventZone() == null)
+                throw new ExpenseException(BAD_REQUEST, "Event date and zone required");
+            try {
+                date = request.startsAt().atZone(java.time.ZoneId.of(request.eventZone())).toLocalDate();
+            } catch (java.time.DateTimeException e) {
+                throw new ExpenseException(BAD_REQUEST, "Invalid event time zone");
+            }
+        }
+        if (!event && request.amount().signum() <= 0)
+            throw new ExpenseException(BAD_REQUEST, "Amount must be positive");
         Set<Long> memberIds = new HashSet<>();
         participants.forEach(p -> memberIds.add(p.userId()));
         Long paidBy = request.paidBy() == null ? actorId : request.paidBy();
         if (!memberIds.contains(paidBy)) {
             throw new ExpenseException(BAD_REQUEST, "Payer must be a trip participant");
         }
+        if (transfer && (!actorId.equals(paidBy) || !memberIds.contains(request.recipient())
+                || actorId.equals(request.recipient()) || request.shares() != null || request.participantIds() != null))
+            throw new ExpenseException(BAD_REQUEST, "Invalid transfer");
         int scale = currencyScale(request.currency());
         BigDecimal amount = money(request.amount(), scale);
-        List<ExpenseShare> shares = split(request, amount, scale,
+        List<ExpenseShare> shares = transfer ? List.of(new ExpenseShare(request.recipient(), amount))
+                : split(request, amount, scale,
                 participants.stream().map(TripClient.Participant::userId).toList());
         Set<Long> seen = new HashSet<>();
         for (ExpenseShare share : shares) {
@@ -48,11 +67,31 @@ public class ExpenseService {
         expense.setPaidBy(paidBy);
         expense.setCreatedBy(actorId);
         expense.setDescription(request.description());
-        expense.setSpentOn(request.spentOn() == null ? LocalDate.now(clock) : request.spentOn());
+        expense.setSpentOn(date);
+        expense.setKind(kind);
+        expense.setCreatedAt(clock.instant());
+        if (event) {
+            expense.setStartsAt(request.startsAt());
+            expense.setEventZone(request.eventZone());
+        }
         expense.setCurrency(request.currency());
         expense.setAmount(amount);
         expense.getShares().addAll(shares);
         return ExpenseResponse.from(repository.save(expense));
+    }
+
+    public record Activity(Long id, Long tripId, String kind, String description, Long actor,
+                           java.time.Instant createdAt, java.time.Instant startsAt) {}
+
+    public List<Activity> activity(Long actor, String authorization) {
+        List<Long> ids = trips.tripIds(authorization);
+        if (ids.isEmpty()) return List.of();
+        var now = clock.instant();
+        var recent = repository.findTop60ByTripIdInAndCreatedAtIsNotNullAndCreatedByNotOrderByIdDesc(ids, actor);
+        var upcoming = repository.findByTripIdInAndStartsAtBetween(ids, now, now.plus(java.time.Duration.ofDays(7)));
+        return java.util.stream.Stream.concat(recent.stream(), upcoming.stream()).distinct()
+                .map(e -> new Activity(e.getId(), e.getTripId(), e.getKind(), e.getDescription(),
+                        e.getCreatedBy(), e.getCreatedAt(), e.getStartsAt())).toList();
     }
 
     public List<ExpenseResponse> history(Long tripId, Long actorId, String authorization, boolean mine) {

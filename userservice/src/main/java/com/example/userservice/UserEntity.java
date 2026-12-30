@@ -6,7 +6,6 @@ import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
-import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.util.Currency;
 
@@ -26,12 +25,29 @@ public class UserEntity {
     @Column(name="currency")
     private Currency currency;
 
-    @Column(name="amount")
-    private BigDecimal amount;
-
     @Column(name="name")
     @Size(max = 255)
     private String name;
+
+    @JsonIgnore
+    private String trustedAccess;
+    @JsonIgnore
+    private String otherAccess;
+    @JsonIgnore
+    private String mutedAlerts;
+    @JsonIgnore
+    private Integer reminderMinutes;
+    @JsonIgnore
+    @ElementCollection
+    @CollectionTable(name = "user_whitelist", joinColumns = @JoinColumn(name = "user_id"),
+            uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "trusted_id"}))
+    @Column(name = "trusted_id")
+    private java.util.Set<Long> whitelist = new java.util.HashSet<>();
+
+    public String accessFor(Long actor) {
+        String mode = whitelist.contains(actor) ? trustedAccess : otherAccess;
+        return mode == null ? "DIRECT" : mode;
+    }
 
     // Nullable for existing profiles created before registration was introduced.
     @JsonIgnore
@@ -42,11 +58,10 @@ public class UserEntity {
     @Column(name = "password_hash", length = 60)
     private String passwordHash;
     
-    public UserEntity(Long id, ZoneId timezone, Currency currency, BigDecimal amount, String name) {
+    public UserEntity(Long id, ZoneId timezone, Currency currency, String name) {
         this.id = id;
         this.timezone = timezone;
         this.currency = currency;
-        this.amount = amount;
         this.name = name;
     }
 

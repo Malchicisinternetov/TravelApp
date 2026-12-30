@@ -18,7 +18,6 @@ import tools.jackson.databind.ValueDeserializer;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.std.ToStringSerializer;
 
-import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.util.Currency;
 
@@ -46,7 +45,7 @@ class UserControllerTest {
     private ObjectMapper objectMapper;
 
     private final UserEntity user = new UserEntity(
-            1L, ZoneId.of("UTC"), Currency.getInstance("USD"), BigDecimal.TEN, "John");
+            1L, ZoneId.of("UTC"), Currency.getInstance("USD"), "John");
 
     private final UserSettingsEntity settings = new UserSettingsEntity(
             10L, user, 123L, "WHITE", "ru", "EMAIL");
@@ -59,7 +58,8 @@ class UserControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(1L))
                 .andExpect(jsonPath("$.name").value("John"))
-                .andExpect(jsonPath("$.currency").value("USD"));
+                .andExpect(jsonPath("$.currency").value("USD"))
+                .andExpect(jsonPath("$.amount").doesNotExist());
     }
 
     @Test
@@ -75,9 +75,9 @@ class UserControllerTest {
     @Test
     void createUser_ShouldReturnCreatedUser() throws Exception {
         UserEntity newUser = new UserEntity(
-                null, ZoneId.of("UTC"), Currency.getInstance("USD"), BigDecimal.TEN, "John");
+                null, ZoneId.of("UTC"), Currency.getInstance("USD"), "John");
         UserEntity savedUser = new UserEntity(
-                1L, ZoneId.of("UTC"), Currency.getInstance("USD"), BigDecimal.TEN, "John");
+                1L, ZoneId.of("UTC"), Currency.getInstance("USD"), "John");
         when(userService.createUser(any(UserEntity.class))).thenReturn(savedUser);
 
         mockMvc.perform(post("/users")
@@ -86,14 +86,15 @@ class UserControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(1L))
                 .andExpect(jsonPath("$.name").value("John"))
-                .andExpect(jsonPath("$.currency").value("USD"));
+                .andExpect(jsonPath("$.currency").value("USD"))
+                .andExpect(jsonPath("$.amount").doesNotExist());
     }
 
     @Test
     void updateUser_ShouldReturnUpdatedUser() throws Exception {
         UserEntity updatedUser = new UserEntity(
                 1L, ZoneId.of("Europe/Moscow"), Currency.getInstance("EUR"),
-                BigDecimal.valueOf(20), "Jane");
+                "Jane");
         when(userService.updateUser(eq(1L), any(UserEntity.class))).thenReturn(updatedUser);
 
         mockMvc.perform(put("/users/1")

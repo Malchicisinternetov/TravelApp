@@ -19,6 +19,8 @@ public class TripEntity {
     private String name;
     @Column(length = 4000)
     private String description;
+    @Column(nullable = false, columnDefinition = "bigint default 0")
+    private long revision;
     @Column(length = 255)
     private String destinationPoint;
     @ElementCollection

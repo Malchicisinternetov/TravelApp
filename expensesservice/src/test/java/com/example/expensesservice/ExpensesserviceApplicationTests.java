@@ -342,4 +342,26 @@ class ExpensesserviceApplicationTests {
                 .encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
                 .getTokenValue();
     }
+
+    @Test
+    void eventAndTransferSettleDebtWithoutInflatingSpending() throws Exception {
+        when(trips.tripIds(anyString())).thenReturn(List.of(10L));
+        var event = create(1, Map.of("kind", "EVENT", "description", "Museum", "amount", 60, "currency", "USD",
+                "startsAt", "2026-11-01T22:00:00Z", "eventZone", "Europe/Moscow", "participantIds", List.of(1, 2)));
+        assertThat(event.spentOn().toString()).isEqualTo("2026-11-02");
+        mvc.perform(get("/activity").header("Authorization", bearer(2)))
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].kind").value("EVENT"));
+        assertDebt(summary(2, false)[0], 2, 1, "30");
+        Map<String, Object> transfer = Map.of("kind", "TRANSFER", "recipient", 1, "description", "Paid back",
+                "amount", 30, "currency", "USD");
+        postExpense(1, transfer).andExpect(status().isBadRequest());
+        postExpense(4, transfer).andExpect(status().isForbidden());
+        create(2, transfer);
+        var result = summary(1, false)[0];
+        assertThat(result.debts()).isEmpty();
+        assertThat(total(result, 2).paid()).isEqualByComparingTo("0");
+        assertThat(total(result, 1).share()).isEqualByComparingTo("30");
+        assertThat(total(result, 1).balance()).isEqualByComparingTo("0");
+        assertBalanced(result);
+    }
 }

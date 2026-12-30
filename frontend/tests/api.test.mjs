@@ -1,7 +1,8 @@
+import { setLanguage } from '../src/language.js'
 import test, { afterEach, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { createApi, readSession, saveSession, clearSession } from '../src/api.js'
-import { localDate, tripPayload, routeFromHash, isPositiveId } from '../src/utils.js'
+import { localDate, tripPayload, routeFromHash, isPositiveId, ROLES, flightCount } from '../src/utils.js'
 import { passwordError } from '../src/password.js'
 
 const originalFetch = globalThis.fetch
@@ -193,4 +194,23 @@ test('hash routes support deep links and reject invalid or unsafe identifiers', 
   assert.deepEqual(routeFromHash('#/settings'), { page: 'settings' })
   assert.deepEqual(routeFromHash('#/trips/-2'), { page: 'trips' })
   assert.equal(isPositiveId('9007199254740992'), false)
+})
+
+test('events have a deep link and updates include the original trip revision', () => {
+  assert.deepEqual(routeFromHash('#/trips/13/events'), { page: 'trip', id: 13, tab: 'events' })
+  assert.equal(tripPayload({ name: 'Rome', revision: 3 }, { name: 'Paris' }).revision, 3)
+})
+
+test('switching languages also changes role names, dates, plurals and errors', async () => {
+  try {
+    setLanguage('en')
+    assert.equal(ROLES.READ_ONLY, 'Viewer')
+    assert.equal(localDate('2030-10-25'), '10/25/2030')
+    assert.equal(flightCount(1), '1 flight')
+    assert.equal(flightCount(2), '2 flights')
+    globalThis.fetch = async () => new Response(JSON.stringify({ message: 'Invitation already pending' }), { status: 409 })
+    await assert.rejects(createApi(session).addMember(1, { userId: 5, role: 'MEMBER', invite: true }),
+      { status: 409, message: 'An invitation is already pending.' })
+  } finally { setLanguage('ru') }
+  assert.equal(ROLES.READ_ONLY, 'Наблюдатель')
 })

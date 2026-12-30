@@ -11,20 +11,24 @@ public final class ExpenseCalculator {
 
     public static List<ExpenseSummary> summarize(List<ExpenseEntity> expenses, List<Long> participantIds) {
         Map<String, List<ExpenseEntity>> currencies = new TreeMap<>();
-        expenses.forEach(e -> currencies.computeIfAbsent(e.getCurrency(), key -> new ArrayList<>()).add(e));
+        expenses.stream().filter(e -> e.getAmount().signum() > 0).forEach(e -> currencies.computeIfAbsent(e.getCurrency(), key -> new ArrayList<>()).add(e));
         List<ExpenseSummary> result = new ArrayList<>();
         currencies.forEach((currency, items) -> {
             Map<Long, BigDecimal> paid = new TreeMap<>();
             Map<Long, BigDecimal> shares = new TreeMap<>();
+            Map<Long, BigDecimal> transfers = new HashMap<>();
             Map<Pair, BigDecimal> netDebts = new HashMap<>();
             participantIds.forEach(id -> paid.put(id, BigDecimal.ZERO));
             for (ExpenseEntity expense : items) {
                 Long payer = expense.getPaidBy();
-                paid.merge(payer, expense.getAmount(), BigDecimal::add);
+                boolean transfer = "TRANSFER".equals(expense.getKind());
+                paid.putIfAbsent(payer, BigDecimal.ZERO);
+                (transfer ? transfers : paid).merge(payer, expense.getAmount(), BigDecimal::add);
                 for (ExpenseShare share : expense.getShares()) {
                     Long userId = share.getUserId();
                     paid.putIfAbsent(userId, BigDecimal.ZERO);
-                    shares.merge(userId, share.getAmount(), BigDecimal::add);
+                    if (transfer) transfers.merge(userId, share.getAmount().negate(), BigDecimal::add);
+                    else shares.merge(userId, share.getAmount(), BigDecimal::add);
                     if (!userId.equals(payer)) {
                         Pair pair = new Pair(Math.min(userId, payer), Math.max(userId, payer));
                         BigDecimal signedAmount = userId < payer ? share.getAmount() : share.getAmount().negate();
@@ -34,7 +38,8 @@ public final class ExpenseCalculator {
             }
             List<ParticipantTotal> totals = paid.entrySet().stream().map(entry -> {
                 BigDecimal share = shares.getOrDefault(entry.getKey(), BigDecimal.ZERO);
-                return new ParticipantTotal(entry.getKey(), entry.getValue(), share, entry.getValue().subtract(share));
+                return new ParticipantTotal(entry.getKey(), entry.getValue(), share, entry.getValue().subtract(share)
+                        .add(transfers.getOrDefault(entry.getKey(), BigDecimal.ZERO)));
             }).toList();
             List<Debt> debts = netDebts.entrySet().stream().filter(e -> e.getValue().signum() != 0)
                     .map(e -> e.getValue().signum() > 0

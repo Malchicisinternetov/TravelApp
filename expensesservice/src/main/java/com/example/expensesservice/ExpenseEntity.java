@@ -30,6 +30,10 @@ public class ExpenseEntity {
     private String currency;
     @Column(nullable = false, precision = 19, scale = 3)
     private BigDecimal amount;
+    private String kind;
+    private java.time.Instant startsAt;
+    private String eventZone;
+    private java.time.Instant createdAt;
 
     @ElementCollection
     @CollectionTable(name = "expense_shares", joinColumns = @JoinColumn(name = "expense_id"),

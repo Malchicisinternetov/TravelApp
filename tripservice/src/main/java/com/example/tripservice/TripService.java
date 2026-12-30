@@ -17,7 +17,10 @@ public class TripService {
     private final TripRepository repository;
     private final UserDirectoryClient users;
 
-    public TripService(TripRepository repository, UserDirectoryClient users) {
+    private final TripNoticeRepository notices;
+
+    public TripService(TripRepository repository, UserDirectoryClient users, TripNoticeRepository notices) {
+        this.notices = notices;
         this.repository = repository;
         this.users = users;
     }
@@ -47,6 +50,10 @@ public class TripService {
         if (requireParticipant(trip, actorId).getRole() == TripRole.READ_ONLY) {
             throw new TripException(FORBIDDEN, "Read-only participants cannot edit trips");
         }
+        if (request.revision() != null && request.revision() != trip.getRevision())
+            throw new TripException(CONFLICT, "Trip was edited by someone else");
+        trip.setRevision(trip.getRevision() + 1);
+        broadcast(trip, actorId, "TRIP");
         validateRoute(request.legs());
         applyDetails(trip, request);
         return TripResponse.from(trip);
@@ -56,6 +63,8 @@ public class TripService {
     public void delete(Long tripId, Long actorId) {
         TripEntity trip = find(tripId, true);
         requireOwner(trip, actorId);
+        broadcast(trip, actorId, "DELETED");
+        notices.deleteByTripIdAndPendingTrue(tripId);
         repository.delete(trip);
     }
 
@@ -66,8 +75,12 @@ public class TripService {
         if (trip.getParticipants().stream().anyMatch(p -> p.getUserId().equals(request.userId()))) {
             throw new TripException(CONFLICT, "User is already a trip participant");
         }
-        users.requireExists(request.userId(), authorization);
-        trip.getParticipants().add(new TripParticipant(request.userId(), request.role()));
+        boolean approval = users.requireExists(request.userId(), authorization);
+        if (notices.findByTripIdAndRecipientAndPendingTrue(tripId, request.userId()).isPresent())
+            throw new TripException(CONFLICT, "Invitation already pending");
+        boolean invite = approval || Boolean.TRUE.equals(request.invite());
+        notices.save(new TripNotice(trip, request.userId(), actorId, invite ? "INVITE" : "ADDED", request.role()));
+        if (!invite) trip.getParticipants().add(new TripParticipant(request.userId(), request.role()));
         return TripResponse.from(trip);
     }
 
@@ -79,7 +92,12 @@ public class TripService {
         if (role != TripRole.OWNER) {
             protectLastOwner(trip, participant);
         }
-        participant.setRole(role);
+        if (participant.getRole() != role) {
+            if (participant.getRole() == TripRole.OWNER)
+                notices.deleteByTripIdAndActorAndPendingTrue(tripId, userId);
+            notices.save(new TripNotice(trip, userId, actorId, "ROLE", role));
+            participant.setRole(role);
+        }
         return TripResponse.from(trip);
     }
 
@@ -89,7 +107,50 @@ public class TripService {
         requireOwner(trip, actorId);
         TripParticipant participant = findParticipant(trip, userId);
         protectLastOwner(trip, participant);
+        notices.deleteByTripIdAndActorAndPendingTrue(tripId, userId);
+        notices.save(new TripNotice(trip, userId, actorId, "REMOVED", null));
         trip.getParticipants().remove(participant);
+    }
+
+    private void broadcast(TripEntity trip, Long actor, String kind) {
+        for (var member : trip.getParticipants()) {
+            if (!member.getUserId().equals(actor))
+                notices.save(new TripNotice(trip, member.getUserId(), actor, kind, null));
+        }
+    }
+
+    public record Inbox(List<TripNotice> invitations, List<TripNotice> notices) {}
+
+    public List<Long> ids(Long actor) {
+        return repository.idsForUser(actor);
+    }
+
+    public Inbox inbox(Long actor) {
+        return new Inbox(notices.findByRecipientAndPendingTrueOrderByIdDesc(actor),
+                notices.findTop60ByRecipientAndPendingFalseOrderByIdDesc(actor));
+    }
+
+    public List<TripNotice> pending(Long tripId, Long actor) {
+        requireOwner(find(tripId, false), actor);
+        return notices.findByTripIdAndPendingTrue(tripId);
+    }
+
+    @Transactional
+    public void answer(Long tripId, Long actor, Long invitationId, String decision) {
+        TripEntity trip = find(tripId, true);
+        boolean cancel = "cancel".equals(decision);
+        if (cancel) requireOwner(trip, actor);
+        TripNotice invite = notices.findById(invitationId)
+                .filter(n -> n.isPending() && n.getTripId().equals(tripId)
+                        && (cancel || n.getRecipient().equals(actor)))
+                .orElseThrow(() -> new TripException(NOT_FOUND, "Invitation not found"));
+        if (!cancel) {
+            boolean accept = "accept".equals(decision);
+            if (!accept && !"decline".equals(decision)) throw new TripException(BAD_REQUEST, "Invalid decision");
+            if (accept) trip.getParticipants().add(new TripParticipant(actor, invite.getRole()));
+            notices.save(new TripNotice(trip, invite.getActor(), actor, accept ? "ACCEPTED" : "DECLINED", invite.getRole()));
+        }
+        notices.delete(invite);
     }
 
     private TripEntity find(Long id, boolean forUpdate) {

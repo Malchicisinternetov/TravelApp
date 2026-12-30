@@ -1,3 +1,4 @@
+import { t } from './language.js'
 import { cloneElement, useEffect, useId, useRef, useState } from 'react'
 import { useApp } from './state'
 
@@ -42,11 +43,11 @@ export function Field({ label, hint, children, ...props }) {
 export function Alert({ children, kind = 'error' }) {
   return children && <div className={`alert ${kind}`} role={kind === 'error' ? 'alert' : 'status'}>{children}</div>
 }
-export function Loading({ label = 'Загружаем данные…' }) { return <div className="loading" role="status"><span className="spinner"/>{label}</div> }
+export function Loading({ label = t("Загружаем данные…", "Loading…") }) { return <div className="loading" role="status"><span className="spinner"/>{label}</div> }
 export function Empty({ icon = 'compass', title, children, action }) {
   return <div className="empty"><div className="empty-icon"><Icon name={icon} size={30}/></div><h3>{title}</h3><p>{children}</p>{action}</div>
 }
-export function Form({ onSubmit, children, submit = 'Сохранить', onCancel, submitVariant = 'primary' }) {
+export function Form({ onSubmit, children, submit = t("Сохранить", "Save"), onCancel, submitVariant = 'primary' }) {
   const app = useApp()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -58,11 +59,17 @@ export function Form({ onSubmit, children, submit = 'Сохранить', onCanc
     catch (err) { setError(err.message) }
     finally { setBusy(false) }
   }
-  return <form onSubmit={send}><fieldset disabled={busy} className="form-fields">{children}</fieldset><Alert>{error}</Alert>{app?.sessionExpired && <Button variant="secondary" onClick={app.requestLogin}>Продолжить работу без потери формы</Button>}<div className="form-actions">{onCancel && <Button variant="secondary" onClick={onCancel} disabled={busy}>Отмена</Button>}<Button variant={submitVariant} type="submit" disabled={busy}>{busy ? 'Сохраняем…' : submit}</Button></div></form>
+  return <form onSubmit={send}><fieldset disabled={busy} className="form-fields">{children}</fieldset><Alert>{error}</Alert>{app?.sessionExpired && <Button variant="secondary" onClick={app.requestLogin}>{t("Продолжить работу без потери формы", "Continue without losing your changes")}</Button>}<div className="form-actions">{onCancel && <Button variant="secondary" onClick={onCancel} disabled={busy}>{t("Отмена", "Cancel")}</Button>}<Button variant={submitVariant} type="submit" disabled={busy}>{busy ? t("Сохраняем…", "Saving…") : submit}</Button></div></form>
 }
 export function Modal({ title, subtitle, children, onClose }) {
   const dialog = useRef(null)
   const heading = useId()
+  const pressed = useRef(null)
+  function outside(event) {
+    const rect = dialog.current.getBoundingClientRect()
+    return event.target === dialog.current && (event.clientX < rect.left || event.clientX > rect.right
+      || event.clientY < rect.top || event.clientY > rect.bottom)
+  }
   useEffect(() => {
     const element = dialog.current
     element.showModal()
@@ -71,10 +78,17 @@ export function Modal({ title, subtitle, children, onClose }) {
     document.body.style.overflow = 'hidden'
     return () => { element.close(); document.body.style.overflow = old }
   }, [])
-  return <dialog ref={dialog} className="modal" aria-labelledby={heading} onCancel={event => { event.preventDefault(); onClose() }} onClick={event => { if (event.target === dialog.current) { const r = dialog.current.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) onClose() } }}><div className="modal-heading"><div><h2 id={heading}>{title}</h2>{subtitle && <p>{subtitle}</p>}</div><button type="button" className="icon-button" aria-label="Закрыть окно" onClick={onClose}><Icon name="close"/></button></div>{children}</dialog>
+  return <dialog ref={dialog} className="modal" aria-labelledby={heading} onCancel={event => { event.preventDefault(); onClose() }} onPointerDownCapture={event => {
+    pressed.current = event.button === 0 && outside(event) ? event.pointerId : null
+  }} onPointerCancel={() => { pressed.current = null }} onPointerUp={event => {
+    if (pressed.current !== event.pointerId || !outside(event)) pressed.current = null
+  }} onClick={event => {
+    if (pressed.current !== null && outside(event)) onClose()
+    pressed.current = null
+  }}><div className="modal-heading"><div><h2 id={heading}>{title}</h2>{subtitle && <p>{subtitle}</p>}</div><button type="button" className="icon-button" aria-label={t("Закрыть окно", "Close dialog")} onClick={onClose}><Icon name="close"/></button></div>{children}</dialog>
 }
-export function Confirm({ title, children, onConfirm, onClose, label = 'Удалить' }) {
-  return <Modal title={title} onClose={onClose}><Form onSubmit={onConfirm} onCancel={onClose} submit={label} submitVariant="danger"><div className="confirm-copy">{children}</div><div className="danger-note"><Icon name="shield"/>Проверьте детали перед подтверждением действия.</div></Form></Modal>
+export function Confirm({ title, children, onConfirm, onClose, label = t("Удалить", "Delete") }) {
+  return <Modal title={title} onClose={onClose}><Form onSubmit={onConfirm} onCancel={onClose} submit={label} submitVariant="danger"><div className="confirm-copy">{children}</div><div className="danger-note"><Icon name="shield"/>{t("Проверьте детали перед подтверждением действия.", "Check the details before confirming.")}</div></Form></Modal>
 }
 export function Avatar({ name = '?', small = false }) { return <span className={`avatar ${small ? 'small' : ''}`}>{String(name || '?').slice(0, 1).toUpperCase()}</span> }
 export function CurrencyInput({ id, value, onChange, name = 'currency', defaultValue }) {

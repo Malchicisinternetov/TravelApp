@@ -14,7 +14,7 @@ public record TripRequest(
         @Size(max = 4000) 
         String description,
         List<@NotNull @Valid TripLegRequest> legs,
-        @Size(max = 255) String destinationPoint
+        @Size(max = 255) String destinationPoint, Long revision
 ) {
     public TripRequest {
         legs = legs == null ? List.of() : legs;

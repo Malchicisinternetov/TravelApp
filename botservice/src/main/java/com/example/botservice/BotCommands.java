@@ -49,23 +49,21 @@ public class BotCommands {
                 case "/id" -> "Ваш ID: " + session.userId();
                 case "/me" -> BotFormatter.profile(api.request("users", GET, userPath, session, null));
                 case "/profile" -> {
-                    String[] p = parts(args, 4);
+                    String[] p = parts(args, 3);
                     Map<String, Object> body = new LinkedHashMap<>();
                     body.put("name", p[0]);
                     body.put("timezone", nullable(p[1]));
                     body.put("currency", nullable(p[2]));
-                    body.put("amount", "-".equals(p[3]) ? null : new BigDecimal(p[3]));
                     yield BotFormatter.profile(api.request("users", PUT, userPath, session, body));
                 }
-                case "/currency", "/balance" -> {
+                case "/currency" -> {
                     String value = parts(args, 1)[0];
                     JsonNode profile = api.request("users", GET, userPath, session, null);
                     Map<String, Object> body = new LinkedHashMap<>();
-                    for (String field : List.of("name", "timezone", "currency", "amount")) {
+                    for (String field : List.of("name", "timezone", "currency")) {
                         body.put(field, profile.get(field));
                     }
-                    body.put("/currency".equals(action) ? "currency" : "amount",
-                            "/currency".equals(action) ? value.toUpperCase(Locale.ROOT) : new BigDecimal(value));
+                    body.put("currency", value.toUpperCase(Locale.ROOT));
                     yield BotFormatter.profile(api.request("users", PUT, userPath, session, body));
                 }
                 case "/account_delete" -> {
@@ -99,8 +97,12 @@ public class BotCommands {
                         path += "/" + id(p[1]) + "/role";
                         body = Map.of("role", role(p[2]));
                     }
-                    yield BotFormatter.trip(api.request("trips",
-                            "/member_add".equals(action) ? POST : PUT, path, session, body));
+                    JsonNode trip = api.request("trips", "/member_add".equals(action) ? POST : PUT, path, session, body);
+                    if ("/member_add".equals(action) && trip.path("participants").valueStream()
+                            .noneMatch(member -> member.path("userId").asLong() == id(p[1]))) {
+                        yield "Приглашение отправлено. Подтвердить его можно на сайте в уведомлениях.";
+                    }
+                    yield BotFormatter.trip(trip);
                 }
                 case "/member_remove" -> {
                     String[] p = parts(args, 2);
@@ -167,6 +169,7 @@ public class BotCommands {
         body.put("name", name);
         body.put("description", description);
         body.put("legs", legs);
+        if (existing.hasNonNull("revision")) body.put("revision", existing.get("revision"));
         if (existing.hasNonNull("destinationPoint")) body.put("destinationPoint", existing.get("destinationPoint"));
         return BotFormatter.trip(api.request("trips", PUT, trip(p[0]), session, body));
     }
@@ -219,7 +222,6 @@ public class BotCommands {
     }
 
     private static final Set<String> COMMANDS = Set.of("/start", "/id", "/me", "/profile", "/currency",
-            "/balance",
             "/account_delete", "/trips", "/trip", "/trip_create", "/trip_update", "/trip_delete",
             "/leg_add", "/leg_remove", "/members", "/member_add", "/member_role", "/member_remove",
             "/expenses", "/my_expenses", "/summary", "/my_summary", "/expense_add",
@@ -230,9 +232,8 @@ public class BotCommands {
             /start — начать работу
             /id — мой ID (сообщите его владельцу поездки)
             /me — профиль
-            /profile имя | часовой пояс | валюта | сумма (для пустого поля: -)
+            /profile имя | часовой пояс | валюта (для пустого поля: -)
             /currency RUB — валюта профиля
-            /balance 1000 — сумма в профиле, без конвертации
             /link — подключить существующий аккаунт
             /account_delete ДА — удалить аккаунт
 

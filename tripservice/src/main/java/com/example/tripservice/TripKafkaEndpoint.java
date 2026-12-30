@@ -40,7 +40,15 @@ public class TripKafkaEndpoint implements RpcEndpoint {
         };
         String[] path = r.path().split("/");
         if (path.length < 3 || !"trips".equals(path[1])) throw new RpcException(404, "Unknown operation");
+        if ("/trips/ids".equals(r.path()) && "GET".equals(r.method())) return trips.ids(principal);
+        if ("/trips/inbox".equals(r.path()) && "GET".equals(r.method())) return trips.inbox(principal);
         Long tripId = RpcSupport.id(path[2]);
+        if (path.length == 4 && "invitations".equals(path[3]) && "GET".equals(r.method()))
+            return trips.pending(tripId, principal);
+        if (path.length == 6 && "invitations".equals(path[3]) && "POST".equals(r.method())) {
+            trips.answer(tripId, RpcSupport.id(path[4]), path[5], principal);
+            return null;
+        }
         if (path.length == 3) return switch (r.method()) {
             case "GET" -> trips.get(tripId, principal);
             case "PUT" -> trips.update(tripId, principal, auth.body(r, TripRequest.class));

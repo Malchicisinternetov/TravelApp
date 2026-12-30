@@ -19,6 +19,7 @@ public class ExpenseKafkaEndpoint implements RpcEndpoint {
     }
     private Object dispatch(RpcRequest r) {
         var jwt = auth.jwt(r);
+        if ("GET".equals(r.method()) && "/activity".equals(r.path())) return expenses.activity(jwt);
         String[] path = r.path().split("/");
         if (path.length < 4 || !"trips".equals(path[1]) || !"expenses".equals(path[3]))
             throw new RpcException(404, "Unknown operation");

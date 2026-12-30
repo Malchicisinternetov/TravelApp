@@ -9,8 +9,7 @@ public final class BotFormatter {
 
     public static String profile(JsonNode p) {
         return "Пользователь #" + value(p, "id") + ": " + value(p, "name")
-                + "\nЧасовой пояс: " + value(p, "timezone") + "\nВалюта: " + value(p, "currency")
-                + "\nСумма профиля: " + value(p, "amount");
+                + "\nЧасовой пояс: " + value(p, "timezone") + "\nВалюта: " + value(p, "currency");
     }
 
     public static String trips(JsonNode items) {
@@ -44,6 +43,11 @@ public final class BotFormatter {
     }
 
     public static String expense(JsonNode e) {
+        if ("TRANSFER".equals(value(e, "kind"))) {
+            return "Перевод #" + value(e, "id") + " от #" + value(e, "paidBy")
+                    + " → #" + value(e.path("shares").path(0), "userId")
+                    + " · " + value(e, "amount") + " " + value(e, "currency");
+        }
         StringBuilder out = new StringBuilder("Расход #" + value(e, "id") + ": " + value(e, "description")
                 + "\n" + value(e, "spentOn") + "; " + value(e, "amount") + " " + value(e, "currency")
                 + "\nОплатил #" + value(e, "paidBy") + "; запись добавил #" + value(e, "createdBy") + "\nДоли:\n");

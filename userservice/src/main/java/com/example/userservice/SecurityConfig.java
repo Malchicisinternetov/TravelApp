@@ -21,7 +21,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login", "/auth/refresh", "/auth/logout").permitAll()
                 .requestMatchers(HttpMethod.GET, "/site-access/check").permitAll()
                 .requestMatchers(HttpMethod.POST, "/site-access/accept").permitAll()
-                .requestMatchers(HttpMethod.POST, "/users/directory").authenticated()
+                .requestMatchers(HttpMethod.POST, "/users/directory", "/users/search").authenticated()
                 .requestMatchers(HttpMethod.POST, "/internal/auth/telegram", "/internal/auth/telegram/link").permitAll()
                 .requestMatchers(HttpMethod.POST, "/internal/notifications/telegram-recipients").permitAll()
                 .requestMatchers("/auth/telegram/**", "/auth/telegram").authenticated()
